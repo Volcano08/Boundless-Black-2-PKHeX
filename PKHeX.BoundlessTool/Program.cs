@@ -18,6 +18,7 @@ internal static class Program
             Console.WriteLine("       BoundlessTool flags <save.sav> [--all]      (lists the event flags that are set, or every labeled flag with --all)");
             Console.WriteLine("       BoundlessTool setflag <in.sav> <out.sav> <flag> <0|1>   (flag as decimal or 0x hex, e.g. 0x30EF)");
             Console.WriteLine("       BoundlessTool trainer <in.sav> [<out.sav> [--bp 0-9999] [--coins 0-50000]]   (shows / sets the Battle Points and the Game Corner coins)");
+            Console.WriteLine("       BoundlessTool pwt <in.sav> [<out.sav> [--unlock-champions] [--unlock-all] [--set <record>=<wins> ...]]   (Pokémon World Tournament wins: shows them and which tournaments they open; --set World=10, --set Kanto=1, --set Fire=3, --set Kalos=2)");
             Console.WriteLine("       BoundlessTool selftest <save.sav>");
             return 1;
         }
@@ -43,6 +44,7 @@ internal static class Program
             case "flags": return ListFlags(sav, args);
             case "setflag": return SetFlag(sav, args);
             case "trainer": return Trainer(sav, args);
+            case "pwt": return Pwt(sav, args);
             default:
                 Console.WriteLine($"Unknown command: {cmd}");
                 return 1;
@@ -249,6 +251,155 @@ internal static class Program
         return 0;
     }
 
+    private static int Pwt(SaveFile sav, string[] args)
+    {
+        const string Usage = "usage: BoundlessTool pwt <in.sav> [<out.sav> [--unlock-champions] [--unlock-all] [--hall-of-fame] [--set <record>=<wins> ...]]   (Black 2 / White 2 saves)";
+        if (sav is not SAV5B2W2 b2w2)
+        {
+            Console.WriteLine(Usage);
+            return 1;
+        }
+        var pwt = b2w2.PWT;
+        if (args.Length >= 3)
+        {
+            bool champions = false, all = false, hallOfFame = false;
+            var sets = new List<(PWTRecordID Record, PWTTournament Extra, ushort Wins)>();   // Extra is 0 for one of the game's own counters
+            for (int i = 3; i < args.Length; i++)
+            {
+                switch (args[i].ToLowerInvariant())
+                {
+                    case "--unlock-champions": champions = true; break;
+                    case "--unlock-all": all = true; break;
+                    case "--hall-of-fame": hallOfFame = true; break;
+                    case "--set":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine("--set needs <record>=<wins>, for example --set World=10");
+                            return 1;
+                        }
+                        if (!TryParseRecord(args[++i], out var record, out var extra, out var wins, out var problem))
+                        {
+                            Console.WriteLine(problem);
+                            return 1;
+                        }
+                        sets.Add((record, extra, wins));
+                        break;
+                    default:
+                        Console.WriteLine($"Unknown option: {args[i]}");
+                        return 1;
+                }
+            }
+            if (!champions && !all && !hallOfFame && sets.Count == 0)
+            {
+                Console.WriteLine("Nothing to change: give --unlock-champions, --unlock-all, --hall-of-fame or --set <record>=<wins>.");
+                return 1;
+            }
+
+            // Explicit values go last, so --set World=3 wins over the unlock options.
+            if (all)
+                Console.WriteLine($"Unlock all: {pwt.UnlockAllTournaments()} counter(s) raised");
+            else if (champions)
+                Console.WriteLine(pwt.UnlockChampionsTournament() ? "Unlock Champions Tournament: World Leaders wins raised to " + PWTBlock5.ChampionsWinsOriginal : "Unlock Champions Tournament: World Leaders already has enough wins");
+            foreach (var (target, extra, count) in sets)
+            {
+                if (extra == 0)
+                {
+                    pwt.SetPWTRecord(target, count);
+                    continue;
+                }
+                try
+                {
+                    pwt.SetExtraWins(extra, count);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    Console.WriteLine($"Cannot set {PWTBlock5.GetTournamentName(extra)}: {ex.Message}");
+                    return 1;
+                }
+            }
+            if (hallOfFame)
+            {
+                Console.WriteLine(pwt.HallOfFameEntered ? "Hall of Fame flag (2400) was already set" : "Hall of Fame flag (2400) set");
+                pwt.HallOfFameEntered = true;
+            }
+        }
+
+        PrintPwt(b2w2);
+        if (args.Length >= 3)
+        {
+            WriteSave(sav, args[2]);
+            Console.WriteLine($"Wrote {args[2]} (checksums {(sav.ChecksumsValid ? "valid" : "INVALID")})");
+        }
+        return 0;
+    }
+
+    private static bool TryParseRecord(string text, out PWTRecordID record, out PWTTournament extra, out ushort wins, out string problem)
+    {
+        record = default;
+        extra = default;
+        wins = 0;
+        var parts = text.Split('=', 2);
+        var name = parts[0].Trim();
+        if (parts.Length != 2 || !(TryParseExtra(name, out extra) || (Enum.TryParse(name, true, out record) && Enum.IsDefined(record))))
+        {
+            problem = $"Not a record: {text}. Use a name such as World, Kanto, Champion, Fire (the {PWTBlock5.RecordCount} records are listed by the pwt command) or its number, " +
+                      "or Kalos, Alola, Heroes, Rivals, Villains or Professors for the tournaments that Boundless Black 2 adds, then =<wins>.";
+            return false;
+        }
+        if (!ushort.TryParse(parts[1], out wins) || wins > PWTBlock5.MaxRecord)
+        {
+            problem = $"Wins go from 0 to {PWTBlock5.MaxRecord}: {text}";
+            return false;
+        }
+        problem = string.Empty;
+        return true;
+    }
+
+    /// <summary>The six tournaments of Boundless Black 2 by name: "Kalos" or "KalosLeaders", "Alola", "Heroes", "Rivals", "Villains", "Professors".</summary>
+    private static bool TryParseExtra(string name, out PWTTournament tournament)
+    {
+        var key = name.Replace(" ", string.Empty);
+        foreach (var candidate in Enum.GetValues<PWTTournament>())
+        {
+            if (!PWTBlock5.IsExtraTournament(candidate))
+                continue;
+            var full = candidate.ToString();
+            var shortName = full.EndsWith("Leaders", StringComparison.Ordinal) ? full[..^"Leaders".Length] : full;
+            if (key.Equals(full, StringComparison.OrdinalIgnoreCase) || key.Equals(shortName, StringComparison.OrdinalIgnoreCase))
+            {
+                tournament = candidate;
+                return true;
+            }
+        }
+        tournament = default;
+        return false;
+    }
+
+    private static void PrintPwt(SAV5B2W2 sav)
+    {
+        var pwt = sav.PWT;
+        Console.WriteLine($"Pokémon World Tournament wins (the Champions Tournament opens at {pwt.ChampionsWinsRequired} World Leaders win{(pwt.ChampionsWinsRequired == 1 ? string.Empty : "s")} in this game):");
+        for (var id = PWTRecordID.Champion; id <= PWTRecordID.MixMaster; id++)
+            Console.WriteLine($"  {PWTBlock5.GetRecordName(id),-28} {pwt.GetPWTRecord(id),5}   ({(int)id})");
+        Console.WriteLine("  Type Expert wins: " + string.Join(", ", Enumerable.Range((int)PWTRecordID.Normal, (int)PWTRecordID.Dark + 1).Select(i => $"{(PWTRecordID)i} {pwt.GetPWTRecord((PWTRecordID)i)}")));
+        if (pwt.HasExtraWins)
+        {
+            Console.WriteLine("  Boundless Black 2 tournaments (their wins are event works of the save's extension module, not counters of the original block):");
+            foreach (var extra in Enum.GetValues<PWTTournament>().Where(PWTBlock5.IsExtraTournament))
+                Console.WriteLine($"  {PWTBlock5.GetTournamentName(extra),-28} {pwt.GetExtraWins(extra),5}   (work 0x{PWTBlock5.GetExtraWork(extra):X})");
+        }
+        else if (sav is SAV5B2W2Boundless)
+        {
+            Console.WriteLine("  Wins in the six tournaments that Boundless Black 2 adds can't be read or stored: this save has no readable extension module.");
+        }
+        var tournaments = Enum.GetValues<PWTTournament>().Where(pwt.Exists).ToArray();
+        Console.WriteLine("Open:   " + string.Join(", ", tournaments.Where(pwt.IsOpen).Select(PWTBlock5.GetTournamentName)));
+        var locked = tournaments.Where(t => !pwt.IsOpen(t)).Select(PWTBlock5.GetTournamentName).ToArray();
+        Console.WriteLine("Locked: " + (locked.Length == 0 ? "-" : string.Join(", ", locked)));
+        if (!pwt.HallOfFameEntered)
+            Console.WriteLine($"        The second reception desk, which offers every tournament except Download, Driftveil, Rental and Mix, stays closed until the event flag {PWTBlock5.HallOfFameFlag} (\"Entered Hall of Fame\") is set: add --hall-of-fame, or use setflag or the Event Flags editor.");
+    }
+
     private static int ShowLearnset(string[] args)
     {
         BoundlessB2.Activate();
@@ -312,6 +463,8 @@ internal static class Program
         }
         if (sav is SAV5 gen5)
             Console.WriteLine($"Battle Points: {gen5.BattleSubway.BP}" + (sav is SAV5B2W2Boundless { HasExtendedEventFlags: true } coinSav ? $"   Game Corner coins: {coinSav.GameCornerCoins}" : string.Empty));
+        if (sav is SAV5B2W2 pwtSav)
+            Console.WriteLine($"PWT:         {pwtSav.PWT.GetPWTRecord(PWTRecordID.World)} World Leaders wins, Champions Tournament {(pwtSav.PWT.IsAvailable(PWTTournament.Champions) ? "open" : pwtSav.PWT.IsOpen(PWTTournament.Champions) ? "waiting for the Hall of Fame flag (2400)" : "locked")}");
         Console.WriteLine($"Boxes:       {sav.BoxCount}  (unlocked {sav.BoxesUnlocked})");
         Console.WriteLine($"Max IDs:     species {sav.MaxSpeciesID}, move {sav.MaxMoveID}, ability {sav.MaxAbilityID}");
         Console.WriteLine($"Party ({sav.PartyCount}):");
@@ -453,6 +606,7 @@ internal static class Program
         TestEventFlags(sav, original, Check);
         TestEventLabels(sav, Check);
         TestBattlePointsAndCoins(sav, original, Check);
+        TestWorldTournament(sav, original, Check);
 
         Console.WriteLine(fails == 0 ? "ALL TESTS PASSED" : $"{fails} TEST(S) FAILED");
         return fails == 0 ? 0 : 4;
@@ -560,6 +714,166 @@ internal static class Program
         if (a.Length != b.Length)
             bad.Add(Math.Min(a.Length, b.Length));
         return bad.ToArray();
+    }
+
+    private static void TestWorldTournament(SaveFile sav, byte[] original, Action<bool, string> Check)
+    {
+        var boundless = (SAV5B2W2Boundless)sav;
+        const int Active = SAV5B2W2Boundless.ModuleOffsetB;
+        const int Backup = SAV5B2W2Boundless.BackupOffset;
+        const int Block = 0x23700;                          // block 63 (Battle Institute & PWT related data)
+        const int WorldOffset = Block + 0x5C + (24 * 2);    // the 29 win counters start 0x5C into the block, two bytes each; World Leaders is number 24
+        const int BlockChecksum = 0x237AA;
+        const int TableEntry = SAV5B2W2Boundless.ChecksumTableOffset + (63 * 2);
+        const int TableFooter = SAV5B2W2Boundless.ChecksumTableOffset + SAV5B2W2Boundless.ChecksumTableLength + 0xE;
+
+        Check(PWTBlock5.RecordCount == 29 && (int)PWTRecordID.Champion == 17 && (int)PWTRecordID.World == 24 && (int)PWTRecordID.MixMaster == 28 && PWTBlock5.MaxRecord == 9999,
+            "29 World Tournament win counters: 17 types, then Champions (17), Driftveil, Unova, Kanto, Johto, Hoenn, Sinnoh, World Leaders (24), Rental, Rental Master, Mix, Mix Master (28); the game stops counting at 9999");
+
+        // Where the counters are: the u16 at 0x5C + 2 * number in block 63 (the game reads them from the Battle Institute block + 0x5C, as the ROM's code shows).
+        var set = (SAV5B2W2Boundless)sav.Clone();
+        set.PWT.SetPWTRecord(PWTRecordID.World, 0x0123);
+        var setBytes = set.Write().ToArray();
+        Check(U16(setBytes, WorldOffset) == 0x0123, "World Leaders wins are the u16 at 0x2378C (block 63 + 0x5C + 2 * 24)");
+        Check(SaveUtil.TryGetSaveFile((Memory<byte>)setBytes, out var setAgain) && setAgain is SAV5B2W2Boundless { IsModuleBindingValid: true } setReload && setReload.ChecksumsValid && setReload.PWT.GetPWTRecord(PWTRecordID.World) == 0x0123,
+            "World Leaders wins survive export → reload with valid block checksums and module binding (the game would accept the save)");
+        var bad = UnexpectedDifferences(original, setBytes, (WorldOffset, 2), (BlockChecksum, 2), (TableEntry, 2), (TableFooter, 2),
+            (Backup + WorldOffset, 2), (Backup + BlockChecksum, 2), (Backup + TableEntry, 2), (Backup + TableFooter, 2), (Active + 0x34, 0x40));
+        Check(bad.Length == 0, "…and only that counter, its block checksum, the checksum table, the backup copy and the module binding changed" + (bad.Length == 0 ? string.Empty : $" (unexpected: 0x{bad[0]:X})"));
+
+        // Unlocking the Champions Tournament.
+        var champ = (SAV5B2W2Boundless)sav.Clone();
+        for (int i = 0; i < PWTBlock5.RecordCount; i++)
+            champ.PWT.SetPWTRecord(i, 0);
+        var pwt = champ.PWT;
+        Check(!pwt.IsOpen(PWTTournament.Champions) && pwt.ChampionsWinsRequired == PWTBlock5.ChampionsWinsBoundless, "without World Leaders wins the Champions Tournament is locked (Boundless Black 2 asks for one win, the original games for ten)");
+        Check(pwt.UnlockChampionsTournament() && pwt.GetPWTRecord(PWTRecordID.World) == 10 && pwt.IsOpen(PWTTournament.Champions), "Unlock Champions Tournament raises World Leaders to 10 wins, enough for either rule");
+        Check(!pwt.UnlockChampionsTournament() && pwt.GetPWTRecord(PWTRecordID.World) == 10, "…and does nothing the second time");
+        pwt.SetPWTRecord(PWTRecordID.World, 1);
+        var oneWin = pwt.IsOpen(PWTTournament.Champions);
+        pwt.SetPWTRecord(PWTRecordID.World, 0);
+        Check(oneWin && !pwt.IsOpen(PWTTournament.Champions), "one World Leaders win opens the Champions Tournament here and none does not (the game's list agrees, version 1.0.9)");
+        pwt.SetPWTRecord(PWTRecordID.World, 30);
+        Check(pwt.UnlockChampionsTournament() == false && pwt.GetPWTRecord(PWTRecordID.World) == 30, "a counter that is already higher is never lowered");
+        var throws = false;
+        try { pwt.SetPWTRecord(29, 1); } catch (ArgumentOutOfRangeException) { throws = true; }
+        Check(throws, "a counter number outside 0-28 is refused instead of writing into the neighbouring data");
+
+        // Unlocking everything.
+        var all = (SAV5B2W2Boundless)sav.Clone();
+        for (int i = 0; i < PWTBlock5.RecordCount; i++)
+            all.PWT.SetPWTRecord(i, 0);
+        var wins = all.PWT;
+        Check(wins.IsOpen(PWTTournament.DriftveilFirst) && !wins.IsOpen(PWTTournament.Driftveil) && !wins.IsOpen(PWTTournament.KantoLeaders) && !wins.IsOpen(PWTTournament.WorldLeaders),
+            "a fresh counter set opens only the first Driftveil match");
+        Check(wins.UnlockAllTournaments() == 9 && wins.UnlockAllTournaments() == 0, "Unlock all tournaments raises nine counters (Driftveil, the five regions, Rental, Mix, World Leaders) and is a no-op the second time");
+        var closed = Enum.GetValues<PWTTournament>().Where(t => !wins.IsOpen(t)).ToArray();
+        Check(closed.SequenceEqual([PWTTournament.UnovaLeaders, PWTTournament.DriftveilFirst]),
+            "…which opens every tournament except the first Driftveil match (done with) and Unova Leaders (it waits for the Hall of Fame flag)" + (closed.Length == 2 ? string.Empty : $" (closed: {string.Join(", ", closed)})"));
+        all.EventWork.SetEventFlag(PWTBlock5.HallOfFameFlag, true);
+        Check(wins.IsOpen(PWTTournament.UnovaLeaders), "…and Unova Leaders opens with the Hall of Fame flag (2400)");
+
+        // The two reception desks: the second one waits for the Hall of Fame flag before it offers anything.
+        var firstDesk = Enum.GetValues<PWTTournament>().Where(t => !PWTBlock5.UsesSecondDesk(t)).ToArray();
+        Check(firstDesk.SequenceEqual([PWTTournament.Download, PWTTournament.Driftveil, PWTTournament.DriftveilFirst, PWTTournament.Rental, PWTTournament.Mix]),
+            "the first desk offers Download, Driftveil, the first Driftveil match, Rental and Mix, the second one every other tournament (the lists seen in the game)");
+        wins.HallOfFameEntered = false;
+        Check(!all.EventWork.GetEventFlag(PWTBlock5.HallOfFameFlag) && wins.IsAvailable(PWTTournament.Rental) && wins.IsOpen(PWTTournament.Champions) && !wins.IsAvailable(PWTTournament.Champions) && !wins.IsAvailable(PWTTournament.Professors),
+            "without the Hall of Fame flag the second desk offers nothing, however many wins there are, and the first desk is not affected");
+        wins.HallOfFameEntered = true;
+        Check(all.EventWork.GetEventFlag(PWTBlock5.HallOfFameFlag) && wins.IsAvailable(PWTTournament.Champions) && wins.IsAvailable(PWTTournament.Professors) && wins.IsAvailable(PWTTournament.UnovaLeaders),
+            "…and with the flag set it offers the Champions Tournament and the rest");
+        Check(Enumerable.Range((int)PWTRecordID.Normal, 17).All(i => wins.GetPWTRecord(i) == 0) && wins.GetPWTRecord(PWTRecordID.Champion) == 0, "Unlock all leaves the Type Expert counters and the Champions Tournament's own wins alone");
+
+        // Partial progress: all five regions are needed for World Leaders, Rental Master needs Rental wins as well.
+        var part = (SAV5B2W2Boundless)sav.Clone();
+        for (int i = 0; i < PWTBlock5.RecordCount; i++)
+            part.PWT.SetPWTRecord(i, 0);
+        var p = part.PWT;
+        p.SetPWTRecord(PWTRecordID.Driftveil, 1);
+        p.SetPWTRecord(PWTRecordID.Unova, 1);
+        var step1 = p.IsOpen(PWTTournament.KantoLeaders) && p.IsOpen(PWTTournament.KalosLeaders) && p.IsOpen(PWTTournament.Rental) && p.IsOpen(PWTTournament.Mix) && !p.IsOpen(PWTTournament.WorldLeaders) && !p.IsOpen(PWTTournament.Heroes);
+        p.SetPWTRecord(PWTRecordID.Kanto, 1);
+        p.SetPWTRecord(PWTRecordID.Johto, 1);
+        p.SetPWTRecord(PWTRecordID.Hoenn, 1);
+        var step2 = !p.IsOpen(PWTTournament.WorldLeaders);
+        p.SetPWTRecord(PWTRecordID.Sinnoh, 1);
+        var step3 = p.IsOpen(PWTTournament.WorldLeaders) && p.IsOpen(PWTTournament.TypeExpert) && p.IsOpen(PWTTournament.Professors) && !p.IsOpen(PWTTournament.RentalMaster) && !p.IsOpen(PWTTournament.MixMaster);
+        p.SetPWTRecord(PWTRecordID.Rental, 1);
+        var step4 = p.IsOpen(PWTTournament.RentalMaster) && !p.IsOpen(PWTTournament.MixMaster);
+        Check(step1 && step2 && step3 && step4, "tournaments open in the game's order: Driftveil, Unova, the other regions one by one, then World Leaders / Type Expert, and the Masters after a Rental / Mix win");
+
+        // --- The six tournaments that Boundless Black 2 adds count their wins in event works of the extension module (the hack's win-recording code adds to them).
+        const int EvntData = Active + 0x80 + 0x44E0 + 0x14 + 8;   // the sample has one 0x14-byte record, then the EVNT chunk (header 8 bytes)
+        (PWTTournament Tournament, int Work, int Offset)[] extras =
+        [
+            (PWTTournament.KalosLeaders, 0x5010, 0xA0), (PWTTournament.AlolaLeaders, 0x5016, 0xAC), (PWTTournament.Heroes, 0x5017, 0xAE),
+            (PWTTournament.Rivals, 0x5018, 0xB0), (PWTTournament.Villains, 0x5014, 0xA8), (PWTTournament.Professors, 0x5015, 0xAA),
+        ];
+        Check(PWTBlock5.ExtraTournamentCount == 6 && extras.All(e => PWTBlock5.IsExtraTournament(e.Tournament) && PWTBlock5.GetExtraWork(e.Tournament) == e.Work && 0x80 + ((e.Work - 0x5000) * 2) == e.Offset)
+              && !PWTBlock5.IsExtraTournament(PWTTournament.MixMaster) && !PWTBlock5.IsExtraTournament(PWTTournament.Champions),
+              "Kalos, Alola, Heroes, Rivals, Villains and Professors count their wins in works 0x5010, 0x5016, 0x5017, 0x5018, 0x5014 and 0x5015 (offsets 0xA0, 0xAC, 0xAE, 0xB0, 0xA8 and 0xAA of the EVNT chunk, from the hack's own table)");
+        Check(boundless.PWT.HasExtraWins && boundless.PWT.Exists(PWTTournament.Professors) && extras.All(e => boundless.PWT.GetExtraWins(e.Tournament) == U16(original, EvntData + e.Offset)),
+              "a Boundless save with a readable module has room for them and reads them from the EVNT chunk");
+
+        var extra = (SAV5B2W2Boundless)sav.Clone();
+        for (int i = 0; i < extras.Length; i++)
+            extra.PWT.SetExtraWins(extras[i].Tournament, (ushort)(11 + i));
+        var extraBytes = extra.Write().ToArray();
+        Check(extras.Select((e, i) => U16(extraBytes, EvntData + e.Offset) == 11 + i).All(ok => ok),
+              "the values 11 to 16 land at those offsets (the game's records screen showed Kalos Leaders 11 to Professors 16 for such a save, and its total counted them)");
+        Check(SaveUtil.TryGetSaveFile((Memory<byte>)extraBytes, out var extraAgain) && extraAgain is SAV5B2W2Boundless { IsModuleBindingValid: true } extraReload && extraReload.ChecksumsValid
+              && extras.Select((e, i) => extraReload.PWT.GetExtraWins(e.Tournament) == 11 + i).All(ok => ok),
+              "the six counts survive export → reload with valid checksums and module binding");
+        var extraBad = UnexpectedDifferences(original, extraBytes, extras.Select(e => (EvntData + e.Offset, 2)).Append((Active + 0x54, 0x20)).ToArray());
+        Check(extraBad.Length == 0, "…and only those twelve bytes and the module's own hash changed (main save, backup copy and binding are byte-identical)" + (extraBad.Length == 0 ? string.Empty : $" (unexpected: 0x{extraBad[0]:X})"));
+        extra.PWT.UnlockAllTournaments();
+        extra.PWT.UnlockChampionsTournament();
+        Check(extras.Select((e, i) => extra.PWT.GetExtraWins(e.Tournament) == 11 + i).All(ok => ok), "Unlock all leaves the six counts alone (no tournament waits for them)");
+        foreach (var e in extras)
+            extra.PWT.SetExtraWins(e.Tournament, U16(original, EvntData + e.Offset));
+        var restored = extra.Write().ToArray();
+        var restoredBad = UnexpectedDifferences(original, restored, (WorldOffset, 2), (Block + 0x5C, 0x4C), (BlockChecksum, 2), (TableEntry, 2), (TableFooter, 2),
+            (Backup + WorldOffset, 2), (Backup + Block + 0x5C, 0x4C), (Backup + BlockChecksum, 2), (Backup + TableEntry, 2), (Backup + TableFooter, 2), (Active + 0x34, 0x40));
+        Check(restoredBad.Length == 0 && extras.All(e => U16(restored, EvntData + e.Offset) == U16(original, EvntData + e.Offset)),
+              "putting the six counts back gives their original bytes again" + (restoredBad.Length == 0 ? string.Empty : $" (unexpected: 0x{restoredBad[0]:X})"));
+
+        var refused = 0;
+        try { PWTBlock5.GetExtraWork(PWTTournament.KantoLeaders); } catch (ArgumentOutOfRangeException) { refused++; }
+        try { extra.PWT.SetExtraWins(PWTTournament.Champions, 1); } catch (ArgumentOutOfRangeException) { refused++; }
+        try { _ = extra.PWT.GetExtraWins(PWTTournament.MixMaster); } catch (ArgumentOutOfRangeException) { refused++; }
+        Check(refused == 3, "a tournament that is not one of the six is refused instead of writing into another work");
+
+        // A module without chunks gets its EVNT chunk when a count is stored, and a save without a module refuses what it cannot store.
+        var older = original.ToArray();
+        older.AsSpan(Active, 8).Clear();
+        if (SaveUtil.TryGetSaveFile((Memory<byte>)older, out var olderSav) && olderSav is SAV5B2W2Boundless o)
+        {
+            const int Older = SAV5B2W2Boundless.ModuleOffsetA;
+            var emptyLength = U32(older, Older + 0xC);
+            o.PWT.SetExtraWins(PWTTournament.Professors, 0);
+            var nothing = U32(o.Write().ToArray(), Older + 0xC) == emptyLength;
+            o.PWT.SetExtraWins(PWTTournament.Professors, 9);
+            var chunkBytes = o.Write().ToArray();
+            Check(nothing && SaveUtil.TryGetSaveFile((Memory<byte>)chunkBytes, out var chunkSav) && chunkSav is SAV5B2W2Boundless { IsModuleBindingValid: true } chunkReload
+                  && chunkReload.PWT.GetExtraWins(PWTTournament.Professors) == 9 && chunkReload.PWT.GetExtraWins(PWTTournament.KalosLeaders) == 0 && chunkBytes.AsSpan(Older + 0x80 + 0x44E0, 4).SequenceEqual("EVNT"u8),
+                  "setting 0 on a module without chunks creates nothing, and a count creates the EVNT chunk and reads back after export");
+        }
+        else
+            Check(false, "older-module test save could not be loaded");
+
+        var none = original.ToArray();
+        none.AsSpan(SAV5B2W2Boundless.ModuleOffsetA, 8).Clear();
+        none.AsSpan(SAV5B2W2Boundless.ModuleOffsetB, 8).Clear();
+        if (SaveUtil.TryGetSaveFile((Memory<byte>)none, out var noneSav) && noneSav is SAV5B2W2Boundless n)
+        {
+            bool threw = false;
+            try { n.PWT.SetExtraWins(PWTTournament.Heroes, 5); } catch (InvalidOperationException) { threw = true; }
+            n.PWT.SetExtraWins(PWTTournament.Heroes, 0);
+            Check(!n.PWT.HasExtraWins && n.PWT.GetExtraWins(PWTTournament.Heroes) == 0 && threw, "without a readable module the six read 0 and a count that cannot be stored is refused loudly");
+        }
+        else
+            Check(false, "module-less test save could not be loaded");
     }
 
     private static void TestBattlePointsAndCoins(SaveFile sav, byte[] original, Action<bool, string> Check)

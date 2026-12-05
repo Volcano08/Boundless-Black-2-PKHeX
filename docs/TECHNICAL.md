@@ -21,6 +21,7 @@ The game data comes from ROM version 1.0.8. In 1.0.6 and 1.0.8 the game code tha
 | Pictures from the ROM | `PKHeX.Drawing.PokeSprite/Util/BoundlessPokeSprite.cs`, `BoundlessItemSprite.cs` |
 | Windows program | `Main.cs` (opening a save), `WinFormsUtil.cs` (report after export), `SpriteSettings.cs` (`UseRomSprites`), `SAV_SimpleTrainer.cs` (Coins box) |
 | Console tool and ROM extractor | `PKHeX.BoundlessTool` |
+| Update check (removed) | `UpdateUtil.cs` and `Main.CheckForUpdates` are deleted and `Program.cs` doesn't call them, so nothing is requested at startup. The only things the program fetches from the internet are a Showdown or Pokepaste team link and the address of a QR code image, and only when you import them. |
 
 ## The save file
 
@@ -213,6 +214,50 @@ Seasons can't be set from a save. At every map change the game reads the console
 
 This was tried with the emulator's clock set to different months: a save with Autumn stored showed Autumn when loaded and switched to the clock's season at the first map change. The month decides the season: Spring is January, May and September; Summer is February, June and October; Autumn is March, July and November; Winter is April, August and December. The season forms of Deerling and Sawsbuck are separate and can be set in the Pokémon editor.
 
+## World Tournament
+
+The win counters are in save block 63 (the Battle Institute and PWT data, file offset `0x23700`, `0xA8` bytes). The game gets the tournament data as the block's address plus `0x5C`, and `WorldTournamentSave_GetCount` reads the 16-bit value at `2 * id` from there, so the counters start at file offset `0x2375C`. There are 29 of them. Ids 0 to 16 are the Type Expert wins, one per type from Normal to Dark. After those come Champions (17), Driftveil (18), Unova (19), Kanto (20), Johto (21), Hoenn (22), Sinnoh (23), World Leaders (24), Rental (25), Rental Master (26), Mix (27) and Mix Master (28). The game stops adding at 9,999. World Leaders is the `u16` at `0x2378C`.
+
+The lobby offers a tournament when `WorldTournamentTournament_IsOpenByCounts` says it is open:
+
+| Tournament | Open when |
+| --- | --- |
+| Champions | World Leaders has 10 wins in the original games, 1 win in Boundless Black 2 |
+| Type Expert, World Leaders | Unova, Kanto, Johto, Hoenn and Sinnoh each have a win |
+| Download, Driftveil, Rental, Mix | Driftveil has a win |
+| Driftveil (first match) | Driftveil has no win yet |
+| Unova Leaders | event flag 2400, Entered Hall of Fame |
+| Kanto, Johto, Hoenn, Sinnoh Leaders | Unova has a win |
+| Rental Master, Mix Master | Rental Master needs a Rental win and Mix Master a Mix win, and both need all five regions |
+| Kalos Leaders, Alola Leaders (hack) | the same as Kanto Leaders |
+| Heroes, Rivals, Villains, Professors (hack) | the same as World Leaders |
+
+The lobby has two reception desks. Script file 1277 holds them (scripts 10655 to 10664). The first desk offers Download, Driftveil (and its first match), Rental and Mix. The second desk offers every other tournament, and its script checks flag 2400 before anything else. Without the flag it only says that special tournaments are being prepared. So the counters alone don't open the Champions Tournament in a save that hasn't entered the Hall of Fame. `PWTBlock5.IsOpen` follows the table above, and `IsAvailable` adds the second desk's flag check.
+
+Boundless Black 2 changes the Champions rule. The comparison in overlay 55 (`0x021E6660` in v1.0.9) is `cmp r0, #1` where the original game has `#10`. The hack also adds six tournaments, ids 16 to 21. A small function that the hack puts at `0x02218E30` calls the game's rule with the id of Kanto Leaders (6) for Kalos and Alola and with the id of World Leaders (10) for the other four.
+
+The 29 counters have no room for these six. The hack's tournament table gives each of them record 29, which the game's own win-recording code (`WorldTournamentCommand_IncrementWinCount`) skips. The hack wraps that script command instead. Its replacement at `0x02218E4C` calls the original, then adds a win to an event work of the extension module, up to 9,999. A table at `0x02219068` lists where, as offsets into the `EVNT` chunk:
+
+| Tournament | Id | Event work | `EVNT` data offset |
+| --- | --- | --- | --- |
+| Kalos Leaders | 16 | `0x5010` | `0xA0` |
+| Alola Leaders | 17 | `0x5016` | `0xAC` |
+| Heroes | 18 | `0x5017` | `0xAE` |
+| Rivals | 19 | `0x5018` | `0xB0` |
+| Villains | 20 | `0x5014` | `0xA8` |
+| Professors | 21 | `0x5015` | `0xAA` |
+
+The records screen lists the six after the Type Expert wins, and its total includes them. Nothing opens from them. `PWTBlock5.GetExtraWins` and `SetExtraWins` read and write the works through the extended event works, so they need a save with a readable module.
+
+This was checked in melonDS with v1.0.9:
+
+- The game's "Number of wins" screen showed the values the tool had written for all 29 counters, with a total that matched their sum.
+- A save started inside the lobby showed no receptionists in the emulator, so a copy of the ROM was changed to make the Winning Records terminal run a desk's script. That copy was only used for the test. With it, the second desk offered Unova Leaders alone at 0 World Leaders wins, and Unova Leaders and Champions at 1 win and at 10. It offered the lists the table gives for Unova alone, for the five regions alone and for all counters filled, and nothing when flag 2400 was clear. The first desk offered only Driftveil without a Driftveil win, and Driftveil, Rental, Mix and Download with one.
+- The wins of the six hack tournaments were checked with more test copies of the ROM. In them the terminal's script recorded wins for a list of tournaments. A copy that recorded 1, 2, 3, 4, 5 and 6 wins for tournaments 16 to 21 left those numbers in the six event works of the table above, read from the emulator's memory. Two more copies were saved from the game's own menu: a control that recorded one Kanto Leaders win, and one that recorded a win in each of the six as well. The control's save held 0 in all six works and the other held 1 in each. Their Kanto Leaders and World Leaders counters were the same.
+- With the six counters set to 11 through 16 by the tool, the game's records screen listed Kalos Leaders 11, Alola Leaders 12, Heroes 13, Rivals 14, Villains 15 and Professors 16 below the Type Expert rows. Total wins read 110, which is the 29 from the other counters plus 81 from the six.
+
+`BoundlessTool pwt` and the PWT Records window write the counters and, when asked, the flag. Unlock Champions Tournament raises World Leaders to 10, which satisfies either rule, and never lowers a counter that is already higher.
+
 ## Legality
 
 PKHeX's checker is only partly useful for hack Pokémon. The hack replaces the wild, static and gift encounters of Black 2 / White 2 and adds most Pokémon released after Generation 5. Its encounters, evolution rules and TM, tutor and egg move lists aren't decoded. A catch-all `EncounterBoundless` is used for every Pokémon of a Boundless save, and move legality is lenient: level-up moves come from the ROM's learnsets, and any other move the hack implements is accepted. A move the hack hasn't implemented is flagged.
@@ -237,7 +282,7 @@ Some limits are structural and would need a code change if the hack ever outgrow
 
 ## Testing
 
-`dotnet run --project PKHeX.BoundlessTool -- selftest my.sav` runs 231 checks against a Boundless save. They cover:
+`dotnet run --project PKHeX.BoundlessTool -- selftest my.sav` runs 260 checks against a Boundless save. They cover:
 
 - the digests the game wrote, round trips of all 40 boxes and all 1,025 species, and writes that change only the intended bytes and the digests
 - items, forms, abilities (names, the abilities of named forms, the editor's lists, IDs above 255 through export, reload and a Pokémon file, Showdown sets), and the file type detection
@@ -247,6 +292,7 @@ Some limits are structural and would need a code change if the hack ever outgrow
 - the removal of moves the game doesn't have (write, export, party, extra boxes)
 - every flag label, and the handling of the extended flags (also in saves without a module, and creating chunks in the right order)
 - Battle Points and coins
+- the World Tournament counters (their position, export and reload, only the intended bytes changing), the six counters of the hack's own tournaments, the unlocks, the opening rules and the two desks
 
 The drag path has its own check. Every species and form with each of its abilities (3,308 Pokémon) is written to a file by the editor's own code, once at party size and once at box size, and read back. Without the file type fix, 262 of those files came back as another Pokémon.
 
@@ -255,7 +301,7 @@ The checks pass in Debug, where warnings are errors, and in Release.
 Beyond that:
 
 - PKHeX's own test suite (`Tests`, 616 cases) gives the same result on this source as on the upstream commit it started from. All of them pass.
-- Saves written by this code were started in melonDS. The game loaded them, and it held the Battle Points and the coins at the addresses it uses itself.
+- Saves written by this code were started in melonDS. The game loaded them, and it held the Battle Points and the coins at the addresses it uses itself. The World Tournament records screen and the desks' lists agreed with the counters the tool had written (see "World Tournament").
 - A second implementation of the save format, written separately in Python (block checksums, backup copy, both module digests), agrees with the tool on edited saves, and only the intended bytes differ from the originals.
 - The choice of icon was checked against all species, forms and genders, and by eye on contact sheets. The code that scales an icon gave the same pixels as a separate Python version of the game's rules for 13,467 combinations of species, form and gender.
 

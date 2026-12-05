@@ -70,7 +70,6 @@ public partial class Main : Form
     public static string CryPath => Settings.LocalResources.GetCryPath();
     private static string TemplatePath => Settings.LocalResources.GetTemplatePath();
     private static string TrainerPath => Settings.LocalResources.GetTrainerPath();
-    private const string ThreadPath = "https://projectpokemon.org/pkhex/";
 
     public static PKHeXSettings Settings => Program.Settings;
 
@@ -134,33 +133,6 @@ public partial class Main : Form
         var sav = BlankSaveFile.Get(version, current);
         OpenSAV(sav, string.Empty);
         C_SAV!.SAV.State.Edited = false; // Prevents form close warning from showing until changes are made
-    }
-
-    public async Task CheckForUpdates()
-    {
-        Version? latestVersion;
-        // User might not be connected to the internet or with a flaky connection.
-        try { latestVersion = UpdateUtil.GetLatestPKHeXVersion(); }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Exception while checking for latest version: {ex}");
-            return;
-        }
-        if (latestVersion is null || latestVersion <= Program.CurrentVersion)
-            return;
-
-        while (!IsHandleCreated) // Wait for form to be ready
-            await Task.Delay(2_000).ConfigureAwait(false);
-        await InvokeAsync(() => NotifyNewVersionAvailable(latestVersion)).ConfigureAwait(false); // invoke on GUI thread
-    }
-
-    private void NotifyNewVersionAvailable(Version version)
-    {
-        var date = $"{2000 + version.Major:00}{version.Minor:00}{version.Build:00}";
-        var lbl = L_UpdateAvailable;
-        lbl.Text = $"{MsgProgramUpdateAvailable} {date}";
-        lbl.Click += (_, _) => Process.Start(new ProcessStartInfo(ThreadPath) { UseShellExecute = true });
-        lbl.Visible = lbl.TabStop = lbl.Enabled = true;
     }
 
     public static DrawConfig Draw { get; private set; } = new();

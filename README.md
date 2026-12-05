@@ -15,6 +15,7 @@ Everything else in PKHeX is unchanged.
 - Pokémon and item pictures from the ROM: the boxes show the game's own icons.
 - Event flags named after what the game's scripts do with them (item balls, trainers, visited towns, story progress), including the flags the hack added.
 - Battle Points and Game Corner coins.
+- Pokémon World Tournament wins, with one-click unlocks for the Champions Tournament and for every other tournament.
 - Protection against Pokémon that make the game crash when the PC opens (see below).
 
 ## Download
@@ -22,6 +23,8 @@ Everything else in PKHeX is unchanged.
 Get the latest version from the [Releases](../../releases) page and unpack it anywhere. The program is a single `PKHeX.exe` for 64-bit Windows. Nothing else needs to be installed.
 
 To build it yourself, install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and double-click `build-windows.bat`. The program ends up in `publish\PKHeX.exe`.
+
+This fork doesn't check for updates. The original PKHeX shows a notice when a new release comes out and links to its download page, and an official build can't open the hack's saves.
 
 ## Using it
 
@@ -36,6 +39,7 @@ Where to find the extras:
 
 - Event flags: the Event Flags button in the save editor panel, next to Trainer Info and Pokédex. Each flag starts with its number, and the search box filters by name.
 - Battle Points and coins: Trainer Info. BP is in the group with the badges, and Coins is the box right under it. The + button next to Coins fills the Coin Case to 50,000. The game only lets you use the coins while the Coin Case is in your Key Items.
+- World Tournament: the PWT Records button, after Join Avenue and Medals. It lists the win counters the game opens its tournaments from, and the win counts of the six tournaments the hack adds (Kalos Leaders, Alola Leaders, Heroes, Rivals, Villains and Professors). Unlock Champions Tournament raises the World Leaders wins to 10 and Unlock all tournaments opens every tournament. Most tournaments are offered at the second reception desk in the lobby, and that desk stays closed until the Entered Hall of Fame event flag (2400) is set, so the window offers to set it. Boundless Black 2 opens the Champions Tournament after a single World Leaders win. The original games want ten.
 - ROM pictures: Options > Settings > Sprite > `UseRomSprites`. It is on by default. Turn it off to get PKHeX's own sprites.
 
 This is meant for your own game. Please don't use edited Pokémon in trades or battles with people who don't know about it.
@@ -62,7 +66,7 @@ PKHeX deals with this in two ways:
 
 ## Command-line tool
 
-`PKHeX.BoundlessTool` is a small console program built on the same code. It shows a summary of a save, repairs one, lists and sets event flags, sets Battle Points and coins, prints a species' learnset and runs the project's self-test. The commands are listed in [its README](PKHeX.BoundlessTool/README.md).
+`PKHeX.BoundlessTool` is a small console program built on the same code. It shows a summary of a save, repairs one, lists and sets event flags, sets Battle Points and coins, shows and sets World Tournament wins, prints a species' learnset and runs the project's self-test. The commands are listed in [its README](PKHeX.BoundlessTool/README.md).
 
 ## Updating for a new ROM version
 
@@ -72,7 +76,7 @@ Species, forms, moves, items, learnsets, locations, ability names and the pictur
 2. Run `update-rom-data.bat "C:\path\to\boundless.nds"`. It needs Python 3 and takes a few seconds. It also writes `icon-check.png`, a picture of every Pokémon icon it found, so you can look the result over.
 3. Run `build-windows.bat` again.
 
-The current data comes from ROM version 1.0.8. What the extractor reads, and the few limits that would need a code change, are described in [docs/TECHNICAL.md](docs/TECHNICAL.md#updating-for-a-new-rom-version).
+The current data comes from ROM version 1.0.8. Version 1.0.9 saves open and export correctly with it, and the World Tournament unlocks were checked against 1.0.9. What the extractor reads, and the few limits that would need a code change, are described in [docs/TECHNICAL.md](docs/TECHNICAL.md#updating-for-a-new-rom-version).
 
 ## More documentation
 

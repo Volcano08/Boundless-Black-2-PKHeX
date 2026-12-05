@@ -99,6 +99,7 @@ namespace PKHeX.WinForms.Controls
             B_OpenSafariZone = new System.Windows.Forms.Button();
             B_OpenPokeathlon = new System.Windows.Forms.Button();
             B_OpenMedalsEditor = new System.Windows.Forms.Button();
+            B_OpenPWTEditor = new System.Windows.Forms.Button();
             B_OpenChatterEditor = new System.Windows.Forms.Button();
             B_Roamer = new System.Windows.Forms.Button();
             B_FestivalPlaza = new System.Windows.Forms.Button();
@@ -582,6 +583,7 @@ namespace PKHeX.WinForms.Controls
             FLP_SAVtools.Controls.Add(B_OpenSafariZone);
             FLP_SAVtools.Controls.Add(B_OpenPokeathlon);
             FLP_SAVtools.Controls.Add(B_OpenMedalsEditor);
+            FLP_SAVtools.Controls.Add(B_OpenPWTEditor);
             FLP_SAVtools.Controls.Add(B_OpenChatterEditor);
             FLP_SAVtools.Controls.Add(B_Roamer);
             FLP_SAVtools.Controls.Add(B_FestivalPlaza);
@@ -939,6 +941,17 @@ namespace PKHeX.WinForms.Controls
             B_OpenMedalsEditor.UseVisualStyleBackColor = true;
             B_OpenMedalsEditor.Click += B_OpenMedalsEditor_Click;
             // 
+            // B_OpenPWTEditor
+            // 
+            B_OpenPWTEditor.Location = new System.Drawing.Point(266, 482);
+            B_OpenPWTEditor.Margin = new System.Windows.Forms.Padding(2);
+            B_OpenPWTEditor.Name = "B_OpenPWTEditor";
+            B_OpenPWTEditor.Size = new System.Drawing.Size(128, 44);
+            B_OpenPWTEditor.TabIndex = 1;
+            B_OpenPWTEditor.Text = "PWT Records";
+            B_OpenPWTEditor.UseVisualStyleBackColor = true;
+            B_OpenPWTEditor.Click += B_OpenPWTEditor_Click;
+            // 
             // B_OpenChatterEditor
             // 
             B_OpenChatterEditor.Location = new System.Drawing.Point(266, 434);
@@ -1241,6 +1254,7 @@ namespace PKHeX.WinForms.Controls
         private System.Windows.Forms.Button B_OpenUnityTowerEditor;
         private System.Windows.Forms.Button B_OpenJoinAvenueEditor;
         private System.Windows.Forms.Button B_OpenMedalsEditor;
+        private System.Windows.Forms.Button B_OpenPWTEditor;
         private System.Windows.Forms.Button B_OpenChatterEditor;
         private System.Windows.Forms.Button B_Roamer;
         private System.Windows.Forms.Button B_FestivalPlaza;
