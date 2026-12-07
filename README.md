@@ -76,7 +76,7 @@ Species, forms, moves, items, learnsets, locations, ability names and the pictur
 2. Run `update-rom-data.bat "C:\path\to\boundless.nds"`. It needs Python 3 and takes a few seconds. It also writes `icon-check.png`, a picture of every Pokémon icon it found, so you can look the result over.
 3. Run `build-windows.bat` again.
 
-The current data comes from ROM version 1.0.8. Version 1.0.9 saves open and export correctly with it, and the World Tournament unlocks were checked against 1.0.9. What the extractor reads, and the few limits that would need a code change, are described in [docs/TECHNICAL.md](docs/TECHNICAL.md#updating-for-a-new-rom-version).
+The current data comes from the Definitive Edition ("Background Border 33"). Its saves open and export correctly. The game loads saves from older versions and the ones PKHeX edits, and the World Tournament wins that PKHeX writes show up on the game's records screen. What the extractor reads, and the few limits that would need a code change, are described in [docs/TECHNICAL.md](docs/TECHNICAL.md#updating-for-a-new-rom-version).
 
 ## More documentation
 

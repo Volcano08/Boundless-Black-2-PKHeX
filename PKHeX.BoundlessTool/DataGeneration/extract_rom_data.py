@@ -15,7 +15,9 @@ What it reads from the ROM (standard Black 2 file layout):
     a/0/1/8   level-up learnsets
     a/0/2/1   move data       (36-byte entries: type, category, power, accuracy, PP, priority, ...)
     a/0/2/4   item data       (36-byte entries; bits 7-10 of the u16 at +8 are the bag pocket)
-    a/0/2/5   item icons      (NCGR/NCLR pairs; which pair belongs to which item is decided by tables in the ARM9 code)
+    a/0/2/5   item icons      (NCGR/NCLR pairs; which pair belongs to which item is decided by tables in the ARM9 code:
+              the original item table, the hack's list of extended icons, and in the Definitive Edition a short table
+              with a fixed pair for TM120-TM125)
     arm9.bin  (BLZ-compressed) only for the item -> icon tables
 
 What it writes:
@@ -313,7 +315,7 @@ def write_item_resources(rom, pkhex_root, out_dir):
     """Item names and bag pockets, straight from the ROM.
 
     The hack keeps Black 2 / White 2's item IDs 0-638 (with the original Gen 5 names; a few slots are blanked to '???')
-    and appends its own items (Mega Stones, Z-Crystals, Mints, TMs 96-119, ...). The game decides which bag pocket an item
+    and appends its own items (Mega Stones, Z-Crystals, Mints, TMs 96-125, ...). The game decides which bag pocket an item
     belongs to from bits 7-10 of the u16 at +8 of the item's 36-byte record, which is what is exported here.
     """
     names = decode_text_file(rom.narc('a/0/0/2')[64])
@@ -547,22 +549,83 @@ def _find_extended_item_function(arm9):
     return None
 
 
-def _find_extended_icon_base(arm9, index_func):
-    """Index (in the icon archive) of the first extended icon: the function that calls the index function adds it as a constant."""
-    anchor = struct.pack('<3H', 0xB570, 0x0005, 0x000C)               # push {r4,r5,r6,lr} / movs r5,r0 / movs r4,r1
-    pos = arm9.find(anchor)
+def _bl_target(arm9, pos):
+    """File offset that the Thumb `bl` at file offset `pos` calls, or None if the two halfwords are not a `bl`."""
+    hi, lo = struct.unpack_from('<2H', arm9, pos)
+    if hi & 0xF800 != 0xF000 or lo & 0xF800 not in (0xF800, 0xE800):
+        return None
+    offset = ((hi & 0x7FF) << 12) | ((lo & 0x7FF) << 1)
+    if offset & 0x400000:
+        offset -= 0x800000
+    return pos + 4 + offset
+
+
+def _icon_function_prologue_is_patched(arm9, start, index_func):
+    """The Definitive Edition replaces the first 10 bytes of the icon function (the prologue and its `bl <index function>`) with a jump into new
+    code that does something first and then replays them. This looks for that replay (push, two moves, `ldr r3,=index function` /
+    `blx r3`, `ldr r3,=start` / `bx r3`) by the distance between the two addresses it loads, because the new code is in a block of its own."""
+    wanted = start - index_func
+    replay = struct.pack('<3H', 0xB570, 0x0005, 0x000C)               # push {r4,r5,r6,lr} / movs r5,r0 / movs r4,r1
+    pos = arm9.find(replay)
     while pos >= 0:
-        if pos + 24 <= len(arm9):
-            hw = struct.unpack_from('<12H', arm9, pos)
-            if hw[3] & 0xF800 == 0xF000 and hw[4] & 0xF800 in (0xF800, 0xE800) and hw[5] == 0x2800 \
-                    and hw[7] & 0xFF00 == 0x4B00 and hw[8:12] == (0x0040, 0x18E4, 0x1900, 0xBD70):
-                offset = ((hw[3] & 0x7FF) << 12) | ((hw[4] & 0x7FF) << 1)
-                if offset & 0x400000:
-                    offset -= 0x800000
-                if pos + 6 + 4 + offset == index_func:               # bl <index function>
-                    return _thumb_literal(arm9, pos, 7)
-        pos = arm9.find(anchor, pos + 1)
+        if pos + 14 <= len(arm9):
+            hw = struct.unpack_from('<4H', arm9, pos + 6)
+            if hw[0] >> 8 == 0x4B and hw[1] == 0x4798 and hw[2] >> 8 == 0x4B and hw[3] == 0x4718:     # ldr r3 / blx r3 / ldr r3 / bx r3
+                first, second = _thumb_literal(arm9, pos, 3), _thumb_literal(arm9, pos, 5)
+                if first & second & 1 and second - first == wanted:
+                    return True
+        pos = arm9.find(replay, pos + 1)
+    return False
+
+
+def _find_extended_icon_base(arm9, index_func, first_ext):
+    """Index (in the icon archive) of the first extended icon: the function that calls the index function adds it as a constant.
+
+    The function is recognised by its tail (the lines after the call to the index function, which no version of the hack changes) and
+    by what stands in front of it: the original prologue with the call, or the jump that the Definitive Edition put there."""
+    tail = struct.pack('<4H', 0x0040, 0x18E4, 0x1900, 0xBD70)         # lsls r0,r0,#1 / adds r4,r4,r3 / adds r0,r0,r4 / pop {r4,r5,r6,pc}
+    pos = arm9.find(tail)
+    while pos >= 0:
+        start = pos - 6                                               # cmp r0,#0 / blt <original icon table> / ldr r3,=base / <tail>
+        if start >= 10 and start + 22 <= len(arm9):
+            compare, branch, load = struct.unpack_from('<3H', arm9, start)
+            limit = struct.unpack_from('<H', arm9, start + 14)[0]     # ldr r2,=last original item
+            if compare == 0x2800 and branch >> 8 == 0xDB and load >> 8 == 0x4B and limit >> 8 == 0x4A:
+                head = struct.unpack_from('<5H', arm9, start - 10)
+                original = head[:3] == (0xB570, 0x0005, 0x000C) and _bl_target(arm9, start - 4) == index_func
+                # ldr r3,[pc] / bx r3 / the address of the new code (Thumb) / nop
+                jumped = head[:2] == (0x4B00, 0x4718) and (head[2] | head[3] << 16) & 1 and head[4] == 0x46C0 \
+                    and _icon_function_prologue_is_patched(arm9, start, index_func)
+                if (original or jumped) and _thumb_literal(arm9, start, 7) == first_ext - 1:
+                    return _thumb_literal(arm9, start, 2)
+        pos = arm9.find(tail, pos + 1)
     return None
+
+
+def _find_explicit_icon_items(arm9):
+    """Items that the hack gives a fixed icon instead of a slot of the extended icon list (the TMs 120-125 of the Definitive Edition).
+
+    A small function takes the item ID and the icon part (0 tiles, 1 palette); for IDs in a range it returns an entry of a table that
+    follows the code, 4 bytes per item (tiles, palette), and otherwise it leaves the job to the normal lookup. The range and the table
+    are in its instructions. Returns {item ID: (tiles entry, palette entry)}, empty for versions without such a function."""
+    found = {}
+    pos = arm9.find(struct.pack('<H', 0x1A83))                        # subs r3,r0,r2
+    while pos >= 0:
+        k = pos - 2
+        if k >= 0 and k + 20 <= len(arm9):
+            hw = struct.unpack_from('<10H', arm9, k)
+            # ldr r2,=first item / subs r3,r0,r2 / cmp r3,#last / bhi <normal lookup> / lsls r3,r3,#2 / adr r2,<table>
+            # / adds r3,r3,r2 / lsls r1,r1,#1 / ldrh r0,[r3,r1] / bx lr
+            if hw[0] >> 8 == 0x4A and hw[2] >> 8 == 0x2B and hw[3] >> 8 == 0xD8 and hw[4] == 0x009B and hw[5] >> 8 == 0xA2 \
+                    and hw[6:10] == (0x189B, 0x0049, 0x5A58, 0x4770):
+                first = _thumb_literal(arm9, k, 0)
+                count = (hw[2] & 0xFF) + 1
+                table = ((k + 2 * 5 + 4) & ~3) + (hw[5] & 0xFF) * 4
+                if table + 4 * count <= len(arm9):
+                    for i in range(count):
+                        found[first + i] = struct.unpack_from('<HH', arm9, table + 4 * i)
+        pos = arm9.find(struct.pack('<H', 0x1A83), pos + 1)
+    return found
 
 
 def build_item_icon_map(rom, names):
@@ -594,19 +657,29 @@ def build_item_icon_map(rom, names):
     if vanilla is None:
         raise SystemExit('the original item icon table was not found in the ARM9 code')
 
-    # 2) the IDs the extended lookup leaves out are the unused slots (a sorted u16 table in the code; it has to equal them)
-    unused = [i for i in range(first_ext, item_count) if names[i] in ('???', '')]
-    if arm9.find(struct.pack('<%dH' % len(unused), *unused)) < 0:
-        log.append('warning: the code\'s table of unused item IDs differs from the items named ???; using the names')
+    # 2) a few items have a fixed icon of their own (the TMs 120-125 of the Definitive Edition). The extended lookup leaves their IDs out
+    explicit = {item: pair for item, pair in _find_explicit_icon_items(arm9).items()
+                if first_ext <= item < item_count and names[item] not in ('???', '')}
+    if explicit:
+        log.append('%d items have an icon of their own (%s to %s)' % (len(explicit), names[min(explicit)], names[max(explicit)]))
 
-    # 3) the extended icons are consecutive (tiles, palette) pairs from `base`
-    base = _find_extended_icon_base(arm9, index_func)
+    # 3) the IDs the extended lookup leaves out are the unused slots (a sorted u16 table in the code). It has to be the items named ???
+    # plus the ones with an icon of their own, or the numbering of the icons that follow would be off
+    unused = sorted({i for i in range(first_ext, item_count) if names[i] in ('???', '')} | set(explicit))
+    if arm9.find(struct.pack('<%dH' % len(unused), *unused)) < 0:
+        raise SystemExit('the code\'s table of unused item IDs is not the list of the items named ??? (%d)' % len(unused))
+
+    # 4) the extended icons are consecutive (tiles, palette) pairs from `base`
+    base = _find_extended_icon_base(arm9, index_func, first_ext)
     if base is None:
         raise SystemExit('the extended item icon offset was not found in the ARM9 code')
 
     mapping = {}
     for item in range(1, item_count):
         if names[item] in ('???', ''):
+            continue
+        if item in explicit:
+            mapping[item] = explicit[item]
             continue
         if item in specials:
             idx = specials.index(item)
@@ -627,7 +700,7 @@ def write_item_icon_resources(rom, names, out_dir):
     try:
         mapping, none_icon, log = build_item_icon_map(rom, names)
     except SystemExit as e:
-        print('  item icons: SKIPPED (%s); the editor falls back to PKHeX\'s own item sprites' % e)
+        print('  item icons: SKIPPED (%s). itemicon_boundless.pkl is left as it was, so items whose icons moved in this ROM show the wrong picture' % e)
         return 0
     for line in log:
         print('  item icons: ' + line)

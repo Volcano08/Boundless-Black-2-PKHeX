@@ -32,7 +32,7 @@ public static class BoundlessB2
     /// <summary> Highest ability ID the hack has a name for (<see cref="AbilityNames"/>). </summary>
     public static int MaxAbilityID => LazyAbilityIDs.Value is { Length: not 0 } ids ? ids[^1] : 0;
 
-    /// <summary> Highest item ID in the hack's item table (v1.0.6 - v1.0.8: 1179 entries, most of them unused placeholders). </summary>
+    /// <summary> Highest item ID in the hack's item table (v1.0.6 through the Definitive Edition: 1179 entries, most of them unused placeholders). </summary>
     public const int MaxItemID = 1178;
 
     /// <summary> Item pocket value used by <see cref="ItemPockets"/> for IDs that are not real items. </summary>

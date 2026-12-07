@@ -1304,17 +1304,19 @@ internal static class Program
         var types = BoundlessMoveData.Types.ToArray();
         Check(implemented.Length > 600 && implemented.All(m => pp[m] > 0 && types[m] <= 17), $"{implemented.Length} moves exist in the hack, each with PP and a valid type");
         Check(Enumerable.Range(1, count - 1).Except(implemented).All(m => pp[m] == 0 && types[m] == 0), "moves the hack has not implemented have no PP and no type");
-        Check(!BoundlessMoveData.IsImplemented((ushort)Move.SurgingStrikes) && !BoundlessMoveData.IsImplemented((ushort)Move.FlyingPress) && !BoundlessMoveData.IsImplemented(0) && !BoundlessMoveData.IsImplemented(5000), "Surging Strikes and Flying Press are not implemented; neither are move 0 and IDs past the table");
-        Check(BoundlessMoveData.IsImplemented((ushort)Move.FleurCannon) && BoundlessMoveData.IsImplemented((ushort)Move.PowerTrip) && BoundlessMoveData.IsImplemented((ushort)Move.Pound), "Fleur Cannon, Power Trip and Pound are implemented");
+        Check(!BoundlessMoveData.IsImplemented((ushort)Move.FlyingPress) && !BoundlessMoveData.IsImplemented((ushort)Move.PopulationBomb) && !BoundlessMoveData.IsImplemented(0) && !BoundlessMoveData.IsImplemented(5000), "Flying Press and Population Bomb are not implemented; neither are move 0 and IDs past the table");
+        Check(BoundlessMoveData.IsImplemented((ushort)Move.FleurCannon) && BoundlessMoveData.IsImplemented((ushort)Move.PowerTrip) && BoundlessMoveData.IsImplemented((ushort)Move.Pound) && BoundlessMoveData.IsImplemented((ushort)Move.SurgingStrikes), "Fleur Cannon, Power Trip, Pound and Surging Strikes (new in the Definitive Edition) are implemented");
 
+        // The ROM also implements a few Z-Moves, which no Pokémon can know: the normal lists leave them out, the HaX list offers every move the game has.
         var knowable = implemented.Where(m => MoveInfo.IsMoveKnowable((ushort)m)).ToArray();
         foreach (var haX in new[] { false, true })
         {
             var moves = new FilteredGameDataSource(sav, GameInfo.Sources, haX).Moves;
             var ids = moves.Select(m => m.Value).Where(v => v != 0).ToArray();
             string mode = haX ? "HaX " : string.Empty;
-            Check(ids.All(v => BoundlessMoveData.IsImplemented((ushort)v)) && !ids.Contains((int)Move.SurgingStrikes), $"the {mode}move list offers only moves that exist in the game (no Surging Strikes)");
-            Check(ids.Length == ids.Distinct().Count() && ids.Order().SequenceEqual(knowable.Order()), $"the {mode}move list offers every implemented move exactly once ({ids.Length})");
+            var expected = haX ? implemented : knowable;
+            Check(ids.All(v => BoundlessMoveData.IsImplemented((ushort)v)) && !ids.Contains((int)Move.FlyingPress), $"the {mode}move list offers only moves that exist in the game (no Flying Press)");
+            Check(ids.Length == ids.Distinct().Count() && ids.Order().SequenceEqual(expected.Order()), $"the {mode}move list offers every {(haX ? "implemented" : "knowable")} move exactly once ({ids.Length})");
         }
 
         // Legality: a move the game does not have is flagged, an implemented move is accepted.
@@ -1326,7 +1328,7 @@ internal static class Program
             pk.HealPP();
             return new LegalityAnalysis(pk, sav.Personal).Valid;
         }
-        Check(Valid(Move.FleurCannon) && !Valid(Move.SurgingStrikes) && !Valid(Move.FlyingPress), "legality accepts Fleur Cannon and flags Surging Strikes / Flying Press");
+        Check(Valid(Move.FleurCannon) && Valid(Move.SurgingStrikes) && !Valid(Move.FlyingPress) && !Valid(Move.PopulationBomb), "legality accepts Fleur Cannon and Surging Strikes and flags Flying Press / Population Bomb");
 
         // The vanilla tables are untouched by the hack (a normal Gen 5 save still uses Black 2 / White 2's move types).
         BoundlessB2.Deactivate();
@@ -1350,6 +1352,17 @@ internal static class Program
         Check(magearnite == 726 && BoundlessItemIcons.TryGetIcon(magearnite, out var mage) && mage.Width > 8 && mage.Height > 8, "Magearnite (#726) has an icon");
         Check(BoundlessItemIcons.GetIconNumber(1) != BoundlessItemIcons.GetIconNumber(2) && BoundlessItemIcons.GetIconNumber(17) != BoundlessItemIcons.GetIconNumber(18), "different items show different icons (Master Ball / Ultra Ball, Potion / Antidote)");
         Check(BoundlessItemIcons.GetIconNumber(328) != BoundlessItemIcons.GetIconNumber(329), "TMs of different move types are coloured differently (TM01 / TM02)");
+
+        // TM120 to TM125 (items 1048-1053) are new in the Definitive Edition. The game's code gives them a fixed icon instead of a slot of the extended icon list.
+        byte[] Silhouette(int item)
+        {
+            BoundlessItemIcons.TryGetIcon(item, out var icon);
+            return icon is null ? [] : [(byte)icon.Width, (byte)icon.Height, .. Enumerable.Range(0, icon.Width * icon.Height).Select(p => icon.Bgra[(p * 4) + 3])];
+        }
+        var newTms = Enumerable.Range(1048, 6).ToArray();
+        var disc = Silhouette(328);
+        Check(newTms.All(i => names[i] == $"TM{120 + i - 1048}" && BoundlessItemIcons.HasIcon(i) && disc.AsSpan().SequenceEqual(Silhouette(i))) && newTms.Select(BoundlessItemIcons.GetIconNumber).Distinct().Count() >= 4,
+              "TM120 to TM125 are named and show the TM disc, coloured by move type like the older TMs");
 
         // Every icon is cropped to its content, small enough for the box sprites, and has the pixels of a 32-bit image.
         var problems = new List<string>();

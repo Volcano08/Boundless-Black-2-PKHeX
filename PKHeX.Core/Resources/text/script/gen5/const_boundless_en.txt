@@ -1,4 +1,4 @@
-# Event work (constant) labels for the "Boundless Black 2" ROM hack, derived from the scripts of v1.0.8.
+# Event work (constant) labels for the "Boundless Black 2" ROM hack, derived from the scripts of the Definitive Edition.
 # Works 0..430 are the stored event works (script variables 0x4000-0x41AE). The number in front of each name is the work number shown in the editor.
 # Format: number<TAB>type<TAB>name[<TAB>value:meaning,value:meaning,...]
 0000	m	[0000] Temporary map variable (reset when the map changes): 37 places; values 0-14

@@ -1,4 +1,4 @@
-# Event flag labels for the "Boundless Black 2" ROM hack, derived from the scripts and map events of v1.0.8.
+# Event flag labels for the "Boundless Black 2" ROM hack, derived from the scripts and map events of the Definitive Edition.
 # Every flag the game can store has a line: flags 0..3063 are the normal event block, 12288..16383 (0x3000-0x3FFF) and 17408..17919 (0x4400-0x45FF) are the hack's own flags (kept in its extension module).
 # The number in front of each name is the flag number as the editor shows it (decimal; the diff and custom-flag boxes use the same numbers).
 # Names come from the ROM: what scripts do when they set / clear / check the flag, which NPC it hides, trainer / item / town-map tables. See README for the exact rules.

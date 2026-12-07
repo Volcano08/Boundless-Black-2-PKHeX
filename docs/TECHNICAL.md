@@ -2,7 +2,7 @@
 
 These notes are for anyone changing the code or updating the data for a new ROM version. To use the program, read the [README](../README.md).
 
-The game data comes from ROM version 1.0.8. In 1.0.6 and 1.0.8 the game code that implements the save extension (module format, SHA-256 binding, flag and variable storage) is the same, apart from moved call offsets.
+The game data comes from the Definitive Edition ("Background Border 33"). The game code that implements the save extension (module format, SHA-256 binding, flag and variable storage) is the same in 1.0.6, 1.0.8, 1.0.9 and the Definitive Edition, apart from moved call offsets.
 
 ## Where things are
 
@@ -94,11 +94,11 @@ Most forms use the official numbering, and the form names of PKHeX's newest cont
 
 Move IDs follow the Generation 9 numbering. Type, category, power, accuracy, PP and priority come from the ROM's move table (`a/0/2/1`, 36 bytes per move), not from PKHeX's tables, which only know the Generation 5 moves and would show every newer move as Normal.
 
-A move exists when the ROM gives it a name. The hack blanks the name and zeroes the data of the moves it hasn't implemented: 247 of the 919 IDs in v1.0.8. The move lists show the other 672, and the legality check flags the 247. A later ROM version that implements more moves needs no code change.
+A move exists when the ROM gives it a name. The hack blanks the name and zeroes the data of the moves it hasn't implemented: 150 of the 919 IDs in the Definitive Edition (247 in v1.0.8). The legality check flags those 150. Of the 769 that exist, five are Z-Moves that no Pokémon can know. The move lists show the other 764 and the HaX list shows all 769. A later ROM version that implements more moves needs no code change.
 
 ### Items
 
-The item table has 1,179 IDs, 871 of them with a name. Names, bag pockets (bits 7 to 10 of the `u16` at `+8` in the 36-byte entries of `a/0/2/4`), classification and bag capacities come from the ROM.
+The item table has 1,179 IDs, 877 of them with a name. Names, bag pockets (bits 7 to 10 of the `u16` at `+8` in the 36-byte entries of `a/0/2/4`), classification and bag capacities come from the ROM.
 
 ### Pictures
 
@@ -106,7 +106,7 @@ Pokémon icons are in `a/0/0/7`. The extractor reads the game's rules for choosi
 
 The icons are 32×32 pixels. `BoundlessPokeSprite` enlarges them 1.75× with nearest-neighbor sampling to fill the height of PKHeX's 68×56 sprite slot and centers them. Held-item markers and the shiny star are layered on top. Eggs keep PKHeX's own egg drawing over a faded copy of the species icon. `UseRomSprites` (on by default) switches the whole thing off.
 
-Item icons come from `a/0/2/5`, as NCGR/NCLR pairs. Tables in the ARM9 code decide which pair belongs to which item. 844 of the 871 named items have an icon, and the other 27 are Data Cards, which the game shows without one.
+Item icons come from `a/0/2/5`, as NCGR/NCLR pairs. Tables in the ARM9 code decide which pair belongs to which item. IDs up to 638 use the original game's table, except two (534 and 535) that the hack takes from its own list. The hack's items from 639 on are numbered in order in that list, skipping a sorted table of 287 unused IDs. The Definitive Edition adds TM120 to TM125 (IDs 1048 to 1053). A short function in new code gives these six a fixed pair from a table of its own (the TM disc in five colours), and their IDs stay in the table of skipped IDs, so the icons after them are numbered as before. The extractor reads that function and the table, and stops if the table isn't the unused IDs plus the six. 850 of the 877 named items have an icon, and the other 27 are Data Cards, which the game shows without one.
 
 The data is in `pokeicon_boundless.pkl` (about 700 KB) and `itemicon_boundless.pkl`.
 
@@ -180,7 +180,7 @@ A few things PKHeX builds once per session (some legality tables) aren't rebuilt
 
 The editor can read and write every flag the game can store: `0-0xBF7` (the normal Black 2 block), `0x3000-0x3FFF` and `0x4400-0x45FF` (the hack's, in the module), 7,672 in all. Everything between `0xBF8` and `0x45FF` that isn't in those ranges has no storage in the game either (`0x4000-0x403F` are temporary flags that are never saved). If a save's module can't be read, the editor falls back to the normal flags. It refuses to set an extended flag rather than lose it silently.
 
-Flag names are in `flags_boundless_en.txt`. Each describes what the game does with the flag, as far as the v1.0.8 scripts and map events show.
+Flag names are in `flags_boundless_en.txt`. Each describes what the game does with the flag, as far as the scripts and map events of the Definitive Edition show.
 
 | Name pattern | Meaning |
 | --- | --- |
@@ -192,11 +192,11 @@ Flag names are in `flags_boundless_en.txt`. Each describes what the game does wi
 | `Received Fresh Water (Castelia City)`, `Set by a story script (Castelia City)` | Set by the scripts named. For story flags the name can't say more than where and by what. |
 | `Temporary map flag (reset when the map changes): 26 NPCs and 22 scripts (10 maps)` | Flags 1 to 99, which the game clears whenever a map loads. |
 | `Daily: ...` | Flags `0xAA0-0xB03`, the "today" flags of the original game. |
-| `No script uses this flag` | Nothing in the v1.0.8 scripts reads or writes it. The game's code may still use it, so change these only if you know what they do. |
+| `No script uses this flag` | Nothing in the scripts reads or writes it. The game's code may still use it, so change these only if you know what they do. |
 
 These names are hints read from the scripts, not official descriptions. `PKHeX.BoundlessTool/DataGeneration/boundless_event_flag_usage.csv` lists the rule behind every name and the scripts and map events it is based on. Its columns are `kind`, `number`, `hex`, `type`, `rule`, `name` and `evidence`. In the evidence column, `set:1231.0` means script entry 0 of file 1231 in the field script archive (`a/0/5/6`) sets the flag, `get:` means it checks it, `reset:` means it clears it, and `npc:z12#3` means NPC 3 of map 12 uses it as its hide flag.
 
-Trainer flags: the game turns a trainer ID into a flag with its own function. IDs 0 to 816 use `0x5F0 + ID`, the original game's rule. IDs 817 to 999 use `ID + 0x2ECF` (`0x3200-0x32B6`). IDs from 1000 on are the trainers the hack added (mostly Johto) and use `ID + 0x4018`; in v1.0.8 the highest is 1271, which gives `0x4400-0x450F`. The flags `0x921-0x9A4` that follow the original trainer block are progress flags, not trainers.
+Trainer flags: the game turns a trainer ID into a flag with its own function. IDs 0 to 816 use `0x5F0 + ID`, the original game's rule. IDs 817 to 999 use `ID + 0x2ECF` (`0x3200-0x32B6`). IDs from 1000 on are the trainers the hack added (mostly Johto) and use `ID + 0x4018`; in the Definitive Edition the highest is 1271, which gives `0x4400-0x450F`. The flags `0x921-0x9A4` that follow the original trainer block are progress flags, not trainers.
 
 Event variables are the 431 stored variables `0-430` (`0x4000-0x41AE`), named as `Event progress variable`, `Map trigger variable`, `Temporary map variable` or `Unused event variable`, with the original game's named values (such as the starter) where they exist. The hack's variables above that (`0x5000-0x507F`, `0x5080-0x50BF`, `0x5100-0x51FF`) aren't decoded and aren't listed, except for the Game Corner coins.
 
@@ -234,7 +234,7 @@ The lobby offers a tournament when `WorldTournamentTournament_IsOpenByCounts` sa
 
 The lobby has two reception desks. Script file 1277 holds them (scripts 10655 to 10664). The first desk offers Download, Driftveil (and its first match), Rental and Mix. The second desk offers every other tournament, and its script checks flag 2400 before anything else. Without the flag it only says that special tournaments are being prepared. So the counters alone don't open the Champions Tournament in a save that hasn't entered the Hall of Fame. `PWTBlock5.IsOpen` follows the table above, and `IsAvailable` adds the second desk's flag check.
 
-Boundless Black 2 changes the Champions rule. The comparison in overlay 55 (`0x021E6660` in v1.0.9) is `cmp r0, #1` where the original game has `#10`. The hack also adds six tournaments, ids 16 to 21. A small function that the hack puts at `0x02218E30` calls the game's rule with the id of Kanto Leaders (6) for Kalos and Alola and with the id of World Leaders (10) for the other four.
+Boundless Black 2 changes the Champions rule. The comparison in overlay 55 (`0x021E6660` in v1.0.9 and in the Definitive Edition) is `cmp r0, #1` where the original game has `#10`. The hack also adds six tournaments, ids 16 to 21. A small function that the hack puts at `0x02218E30` calls the game's rule with the id of Kanto Leaders (6) for Kalos and Alola and with the id of World Leaders (10) for the other four.
 
 The 29 counters have no room for these six. The hack's tournament table gives each of them record 29, which the game's own win-recording code (`WorldTournamentCommand_IncrementWinCount`) skips. The hack wraps that script command instead. Its replacement at `0x02218E4C` calls the original, then adds a win to an event work of the extension module, up to 9,999. A table at `0x02219068` lists where, as offsets into the `EVNT` chunk:
 
@@ -249,12 +249,13 @@ The 29 counters have no room for these six. The hack's tournament table gives ea
 
 The records screen lists the six after the Type Expert wins, and its total includes them. Nothing opens from them. `PWTBlock5.GetExtraWins` and `SetExtraWins` read and write the works through the extended event works, so they need a save with a readable module.
 
-This was checked in melonDS with v1.0.9:
+This was checked in melonDS with v1.0.9. The code above (overlay 55 and the hack's functions and tables) is byte for byte the same in the Definitive Edition, and the records screen was checked again with it (see the last point of the list).
 
 - The game's "Number of wins" screen showed the values the tool had written for all 29 counters, with a total that matched their sum.
 - A save started inside the lobby showed no receptionists in the emulator, so a copy of the ROM was changed to make the Winning Records terminal run a desk's script. That copy was only used for the test. With it, the second desk offered Unova Leaders alone at 0 World Leaders wins, and Unova Leaders and Champions at 1 win and at 10. It offered the lists the table gives for Unova alone, for the five regions alone and for all counters filled, and nothing when flag 2400 was clear. The first desk offered only Driftveil without a Driftveil win, and Driftveil, Rental, Mix and Download with one.
 - The wins of the six hack tournaments were checked with more test copies of the ROM. In them the terminal's script recorded wins for a list of tournaments. A copy that recorded 1, 2, 3, 4, 5 and 6 wins for tournaments 16 to 21 left those numbers in the six event works of the table above, read from the emulator's memory. Two more copies were saved from the game's own menu: a control that recorded one Kanto Leaders win, and one that recorded a win in each of the six as well. The control's save held 0 in all six works and the other held 1 in each. Their Kanto Leaders and World Leaders counters were the same.
 - With the six counters set to 11 through 16 by the tool, the game's records screen listed Kalos Leaders 11, Alola Leaders 12, Heroes 13, Rivals 14, Villains 15 and Professors 16 below the Type Expert rows. Total wins read 110, which is the 29 from the other counters plus 81 from the six.
+- The Definitive Edition's records screen showed the 29 counters of a test save as the tool had written them (Champions 117, Driftveil 118, Kanto 120 and so on up to the Type Expert rows) and, with the six counters set to 31 through 36, Kalos Leaders 31 to Professors 36. A save that the game had just written, with its first module copy active (the other test saves had the second), showed 41 to 46 for the six after the tool set them.
 
 `BoundlessTool pwt` and the PWT Records window write the counters and, when asked, the flag. Unlock Champions Tournament raises World Leaders to 10, which satisfies either rule, and never lowers a counter that is already higher.
 
@@ -270,19 +271,19 @@ Battle-only forms: in the official games a Mega, Primal or Gigantamax form can't
 
 These are generated from the ROM and need no code change: moves and their data, items and their icons, Pokémon icons, species, forms, learnsets, locations, ability names and the abilities of every form.
 
-Event flag names are the exception. They come from an analysis of the ROM's scripts and are fixed for v1.0.8. A newer version works, because the flags are stored the same way, but new flags show the generic name. The program that derives the names isn't part of this repository, and `boundless_event_flag_usage.csv` is its output.
+Event flag names are the exception. They come from an analysis of the ROM's scripts and map events, which was run on the Definitive Edition and gives the same names as v1.0.8. A newer version works, because the flags are stored the same way, but flags it adds show the generic name. The program that derives the names isn't part of this repository, and `boundless_event_flag_usage.csv` is its output.
 
 The steps are in the [README](../README.md#updating-for-a-new-rom-version). `update-rom-data.bat` calls `PKHeX.BoundlessTool/DataGeneration/extract_rom_data.py` with `--rom`, `--pkhex` and `--icon-sheet icon-check.png`. The script uses only the Python standard library and reads the ROM through `mmap`. The 512 MB file is never loaded into memory.
 
-The extractor prints what it found. For v1.0.8 it reports 1,025 species with icons, 368 form and gender variants, 1,390 different pictures, 414 ability names and 129 forms with their own ability (from 131 records). `icon-check.png` shows every Pokémon icon it found, so the result can be checked by eye.
+The extractor prints what it found. For the Definitive Edition it reports 1,025 species with icons, 368 form and gender variants, 1,390 different pictures, 414 ability names, 129 forms with their own ability (from 131 records), 769 existing moves and 850 items with an icon. `icon-check.png` shows every Pokémon icon it found, so the result can be checked by eye.
 
-If the extractor can't find the table of forms with their own ability, it stops with an error instead of writing a half-correct file. If it can't find the game's icon code (it prints `Pokemon icons: SKIPPED`), it deletes the icon file of the previous ROM, because those pictures would be wrong for the new one, and PKHeX falls back to its own sprites.
+If the extractor can't find the table of forms with their own ability, it stops with an error instead of writing a half-correct file. If it can't find the game's icon code (it prints `Pokemon icons: SKIPPED`), it deletes the icon file of the previous ROM, because those pictures would be wrong for the new one, and PKHeX falls back to its own sprites. If it can't make sense of the item icon code (`item icons: SKIPPED`), it leaves the previous file alone, so read the output: items whose icons moved show the wrong picture until the extractor is fixed.
 
 Some limits are structural and would need a code change if the hack ever outgrows them: 1,179 item IDs, 1,086 internal species IDs and move IDs up to 919.
 
 ## Testing
 
-`dotnet run --project PKHeX.BoundlessTool -- selftest my.sav` runs 260 checks against a Boundless save. They cover:
+`dotnet run --project PKHeX.BoundlessTool -- selftest my.sav` runs 261 checks against a Boundless save. They cover:
 
 - the digests the game wrote, round trips of all 40 boxes and all 1,025 species, and writes that change only the intended bytes and the digests
 - items, forms, abilities (names, the abilities of named forms, the editor's lists, IDs above 255 through export, reload and a Pokémon file, Showdown sets), and the file type detection

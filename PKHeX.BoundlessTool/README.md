@@ -11,7 +11,7 @@ dotnet run --project PKHeX.BoundlessTool -- <command> <arguments>
 | Command | What it does |
 | --- | --- |
 | `info my.sav` | Shows a summary of the save, with a "Game safety" line that lists Pokémon the game can't handle. |
-| `selftest my.sav` | Runs the 260 built-in checks against the save. |
+| `selftest my.sav` | Runs the 261 built-in checks against the save. |
 | `roundtrip my.sav` | Writes the save back unchanged and reports any bytes that differ. |
 | `repair in.sav out.sav` | Fixes the block checksums, the module digests, the backup copy and moves the game doesn't have. |
 | `flags my.sav [--all]` | Lists the event flags that are set, or every named flag with `--all`. |
