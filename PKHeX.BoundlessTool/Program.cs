@@ -1014,7 +1014,7 @@ internal static class Program
 
         var bag = sav.Inventory;
         var capacities = bag.Pouches.Select(p => p.Items.Length).ToArray();
-        Check(capacities.SequenceEqual([310, 83, 109, 48, 64]), "bag pouches have the game's capacities (310 items, 83 key items, 109 TMs, 48 medicine, 64 berries)");
+        Check(capacities.SequenceEqual([310, 83, 109 + BoundlessB2.ExtendedTMCount, 48, 64]), "bag pouches have the game's capacities (310 items, 83 key items, 214 TM slots, 48 medicine, 64 berries)");
         Check(bag.GetPouch(InventoryType.Items).Items[0] is { Index: 4, Count: 7 }, "the Poké Balls in the first save slot are read from the Items pouch");
         var keyIds = bag.GetPouch(InventoryType.KeyItems).Items.Where(i => i.Count > 0).Select(i => i.Index).ToArray();
         Check(keyIds.SequenceEqual([621, 437, 442, 431]), "key items (Xtransceiver, Pal Pad, Town Map, DexNav) are read from the Key Items pouch");
@@ -1304,7 +1304,7 @@ internal static class Program
         var types = BoundlessMoveData.Types.ToArray();
         Check(implemented.Length > 600 && implemented.All(m => pp[m] > 0 && types[m] <= 17), $"{implemented.Length} moves exist in the hack, each with PP and a valid type");
         Check(Enumerable.Range(1, count - 1).Except(implemented).All(m => pp[m] == 0 && types[m] == 0), "moves the hack has not implemented have no PP and no type");
-        Check(!BoundlessMoveData.IsImplemented((ushort)Move.FlyingPress) && !BoundlessMoveData.IsImplemented((ushort)Move.PopulationBomb) && !BoundlessMoveData.IsImplemented(0) && !BoundlessMoveData.IsImplemented(5000), "Flying Press and Population Bomb are not implemented; neither are move 0 and IDs past the table");
+        Check(!BoundlessMoveData.IsImplemented((ushort)Move.TrickorTreat) && !BoundlessMoveData.IsImplemented((ushort)Move.ForestsCurse) && !BoundlessMoveData.IsImplemented(0) && !BoundlessMoveData.IsImplemented(5000), "Trick-or-Treat and Forest's Curse are not implemented; neither are move 0 and IDs past the table");
         Check(BoundlessMoveData.IsImplemented((ushort)Move.FleurCannon) && BoundlessMoveData.IsImplemented((ushort)Move.PowerTrip) && BoundlessMoveData.IsImplemented((ushort)Move.Pound) && BoundlessMoveData.IsImplemented((ushort)Move.SurgingStrikes), "Fleur Cannon, Power Trip, Pound and Surging Strikes (new in the Definitive Edition) are implemented");
 
         // The ROM also implements a few Z-Moves, which no Pokémon can know: the normal lists leave them out, the HaX list offers every move the game has.
@@ -1315,7 +1315,7 @@ internal static class Program
             var ids = moves.Select(m => m.Value).Where(v => v != 0).ToArray();
             string mode = haX ? "HaX " : string.Empty;
             var expected = haX ? implemented : knowable;
-            Check(ids.All(v => BoundlessMoveData.IsImplemented((ushort)v)) && !ids.Contains((int)Move.FlyingPress), $"the {mode}move list offers only moves that exist in the game (no Flying Press)");
+            Check(ids.All(v => BoundlessMoveData.IsImplemented((ushort)v)) && !ids.Contains((int)Move.TrickorTreat), $"the {mode}move list offers only moves that exist in the game (no Trick-or-Treat)");
             Check(ids.Length == ids.Distinct().Count() && ids.Order().SequenceEqual(expected.Order()), $"the {mode}move list offers every {(haX ? "implemented" : "knowable")} move exactly once ({ids.Length})");
         }
 
@@ -1328,7 +1328,7 @@ internal static class Program
             pk.HealPP();
             return new LegalityAnalysis(pk, sav.Personal).Valid;
         }
-        Check(Valid(Move.FleurCannon) && Valid(Move.SurgingStrikes) && !Valid(Move.FlyingPress) && !Valid(Move.PopulationBomb), "legality accepts Fleur Cannon and Surging Strikes and flags Flying Press / Population Bomb");
+        Check(Valid(Move.FleurCannon) && Valid(Move.SurgingStrikes) && !Valid(Move.TrickorTreat) && !Valid(Move.ForestsCurse), "legality accepts Fleur Cannon and Surging Strikes and flags Trick-or-Treat / Forest's Curse");
 
         // The vanilla tables are untouched by the hack (a normal Gen 5 save still uses Black 2 / White 2's move types).
         BoundlessB2.Deactivate();

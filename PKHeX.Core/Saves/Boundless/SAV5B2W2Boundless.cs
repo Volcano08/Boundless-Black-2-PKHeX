@@ -526,6 +526,31 @@ public sealed class SAV5B2W2Boundless : SAV5B2W2, IBoxDetailName, IBoxDetailWall
         FlagUtil.SetFlag(ModulePayload, offset + ChunkHeaderSize + (bit >> 3), bit & 7, value);
     }
 
+    /// <summary> Checks if the TM stored at this bit of the <c>TMHM</c> chunk is owned (see <see cref="BoundlessB2.ExtendedTMs"/>). </summary>
+    public bool GetExtendedTM(int bit)
+    {
+        Span<int> offsets = stackalloc int[ChunkCount];
+        if ((uint)bit >= (0x48 - ChunkHeaderSize) * 8 || !TryReadChunks(offsets, out _) || offsets[(int)Chunk.Tmhm] < 0)
+            return false;
+        return FlagUtil.GetFlag(ModulePayload, offsets[(int)Chunk.Tmhm] + ChunkHeaderSize + (bit >> 3), bit & 7);
+    }
+
+    /// <summary> Gives or takes away a TM of the <c>TMHM</c> chunk, creating the chunk if needed. </summary>
+    public void SetExtendedTM(int bit, bool value)
+    {
+        Span<int> offsets = stackalloc int[ChunkCount];
+        if ((uint)bit >= (0x48 - ChunkHeaderSize) * 8 || !TryReadChunks(offsets, out var end))
+            return;
+        var offset = offsets[(int)Chunk.Tmhm];
+        if (offset < 0)
+        {
+            if (!value)
+                return;
+            offset = CreateChunk(Chunk.Tmhm, offsets, end);
+        }
+        FlagUtil.SetFlag(ModulePayload, offset + ChunkHeaderSize + (bit >> 3), bit & 7, value);
+    }
+
     /// <summary> Inserts an empty chunk at its place in the stream (before the chunks that follow it) and returns its payload offset. </summary>
     private int CreateChunk(Chunk chunk, ReadOnlySpan<int> offsets, int end)
     {

@@ -245,6 +245,44 @@ public static class BoundlessB2
         return table[index] | (table[index + 1] << 8);
     }
 
+    /// <summary> First TM number that the game stores as a bit of the extension module instead of in the bag. </summary>
+    private const int FirstExtendedTM = 96;
+
+    /// <summary> Number of machines stored that way (TM96 to TM199, and HM07). </summary>
+    public const int ExtendedTMCount = 105;
+
+    /// <summary> HM07 is the one HM the game stores as a bit too (seen in a save the game wrote). </summary>
+    private const int BitHM07 = 154;
+
+    /// <summary> Item ID and bit of every TM stored in the extension module. </summary>
+    public static IReadOnlyList<(ushort Item, int Bit)> ExtendedTMs => LazyExtendedTMs.Value;
+
+    /// <summary> Checks if the item is a TM that the game stores in the extension module. </summary>
+    public static bool IsExtendedTM(int item)
+    {
+        foreach (var (id, _) in ExtendedTMs)
+        {
+            if (id == item)
+                return true;
+        }
+        return false;
+    }
+
+    private static readonly Lazy<(ushort, int)[]> LazyExtendedTMs = new(() =>
+    {
+        var result = new List<(ushort, int)>(ExtendedTMCount);
+        var names = ItemNames;
+        for (int i = 1; i < names.Count; i++)
+        {
+            var name = names[i];
+            if (name.StartsWith("TM", StringComparison.Ordinal) && int.TryParse(name.AsSpan(2), out var number) && (uint)(number - FirstExtendedTM) <= 199 - FirstExtendedTM)
+                result.Add(((ushort)i, number - FirstExtendedTM));
+            else if (name == "HM07")
+                result.Add(((ushort)i, BitHM07));
+        }
+        return [.. result];
+    });
+
     /// <summary> Checks if the item is a TM or HM (shown with the generic disc sprite). </summary>
     public static bool IsTechnicalMachine(int item) => GetPouchType(item) == InventoryType.TMHMs;
 

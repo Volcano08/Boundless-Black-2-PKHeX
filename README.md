@@ -76,7 +76,7 @@ Species, forms, moves, items, learnsets, locations, ability names and the pictur
 2. Run `update-rom-data.bat "C:\path\to\boundless.nds"`. It needs Python 3 and takes a few seconds. It also writes `icon-check.png`, a picture of every Pokémon icon it found, so you can look the result over.
 3. Run `build-windows.bat` again.
 
-The current data comes from the Definitive Edition ("Background Border 33"). Its saves open and export correctly. The game loads saves from older versions and the ones PKHeX edits, and the World Tournament wins that PKHeX writes show up on the game's records screen. What the extractor reads, and the few limits that would need a code change, are described in [docs/TECHNICAL.md](docs/TECHNICAL.md#updating-for-a-new-rom-version).
+The current data comes from a later build of the Definitive Edition ("Background Border 33"), with 822 moves and TMs up to TM199. A new-game save from that build was edited, loaded in an emulator, saved by the game and read back. The game keeps TM96 to TM199 and HM07 as bits of the extension module; PKHeX shows them in the TM pocket with the others. What the extractor reads, and the few limits that would need a code change, are described in [docs/TECHNICAL.md](docs/TECHNICAL.md#updating-for-a-new-rom-version).
 
 ## More documentation
 

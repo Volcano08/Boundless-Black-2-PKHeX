@@ -19,24 +19,28 @@ public sealed class PlayerBag5Boundless : PlayerBag
     public const int CapacityMedicine = 48;
     public const int CapacityBerries = 64;
 
-    public override IReadOnlyList<InventoryPouch4> Pouches { get; } = GetPouches(ItemStorage5Boundless.Instance);
+    public override IReadOnlyList<InventoryPouch> Pouches { get; } = GetPouches(ItemStorage5Boundless.Instance);
     public override ItemStorage5Boundless Info => ItemStorage5Boundless.Instance;
 
-    private static InventoryPouch4[] GetPouches(ItemStorage5Boundless info) =>
+    private static InventoryPouch[] GetPouches(ItemStorage5Boundless info) =>
     [
-        new(0x000, 999, info, Items, CapacityItems),
-        new(0x4D8, 001, info, KeyItems, CapacityKeyItems),
-        new(0x624, 001, info, TMHMs, CapacityTMHMs),
-        new(0x7D8, 999, info, Medicine, CapacityMedicine),
-        new(0x898, 999, info, Berries, CapacityBerries),
+        new InventoryPouch4(0x000, 999, info, Items, CapacityItems),
+        new InventoryPouch4(0x4D8, 001, info, KeyItems, CapacityKeyItems),
+        new InventoryPouch5BoundlessTM(0x624, info, CapacityTMHMs),
+        new InventoryPouch4(0x7D8, 999, info, Medicine, CapacityMedicine),
+        new InventoryPouch4(0x898, 999, info, Berries, CapacityBerries),
     ];
 
-    public PlayerBag5Boundless(SAV5B2W2 sav) : this(sav.Items) { }
-    public PlayerBag5Boundless(MyItem5B2W2 block) : this(block.Data) { }
-    public PlayerBag5Boundless(ReadOnlySpan<byte> data) => Pouches.LoadAll(data);
+    private InventoryPouch5BoundlessTM Machines => (InventoryPouch5BoundlessTM)GetPouch(TMHMs);
 
-    public override void CopyTo(SaveFile sav) => CopyTo((SAV5B2W2)sav);
-    public void CopyTo(SAV5B2W2 sav) => CopyTo(sav.Items);
-    public void CopyTo(MyItem5B2W2 block) => CopyTo(block.Data);
-    public void CopyTo(Span<byte> data) => Pouches.SaveAll(data);
+    public PlayerBag5Boundless(SAV5B2W2Boundless sav) : this(sav.Items.Data) => Machines.LoadExtended(sav);
+    private PlayerBag5Boundless(ReadOnlySpan<byte> data) => Pouches.LoadAll(data);
+
+    public override void CopyTo(SaveFile sav) => CopyTo((SAV5B2W2Boundless)sav);
+
+    public void CopyTo(SAV5B2W2Boundless sav)
+    {
+        Pouches.SaveAll(sav.Items.Data);
+        Machines.SaveExtended(sav);
+    }
 }

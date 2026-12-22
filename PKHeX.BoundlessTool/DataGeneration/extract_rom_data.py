@@ -536,9 +536,12 @@ def _find_extended_item_function(arm9):
         func = pos - 2
         if func >= 0 and func + 2 * 22 <= len(arm9):
             hw = struct.unpack_from('<22H', arm9, func)
-            literal_slots = (0, 6, 10, 11, 13, 19)
+            literal_slots = (0, 6, 10, 11, 13)
+            # older builds work out the address of the table of unused IDs (movs r4 / adds r4), newer ones load it (ldr r4)
+            computed = hw[18] >> 8 == 0x24 and hw[20] >> 8 == 0x34 and hw[19] & 0xF800 == 0x4800
+            loaded = hw[16] >> 8 == 0x4C
             if all(hw[k] & 0xF800 == 0x4800 for k in literal_slots) and hw[7] == 0x2001 and hw[14] == 0x2100 \
-                    and hw[18] >> 8 == 0x24 and hw[20] >> 8 == 0x34:
+                    and (computed or loaded):
                 specials = (_thumb_literal(arm9, func, 0), _thumb_literal(arm9, func, 6))
                 skip = -_signed32(_thumb_literal(arm9, func, 10))           # first extended item - number of special items
                 last_offset = _thumb_literal(arm9, func, 11)
@@ -560,25 +563,25 @@ def _bl_target(arm9, pos):
     return pos + 4 + offset
 
 
-def _icon_function_prologue_is_patched(arm9, start, index_func):
+def _icon_function_prologue_is_patched(code, start, index_func):
     """The Definitive Edition replaces the first 10 bytes of the icon function (the prologue and its `bl <index function>`) with a jump into new
     code that does something first and then replays them. This looks for that replay (push, two moves, `ldr r3,=index function` /
     `blx r3`, `ldr r3,=start` / `bx r3`) by the distance between the two addresses it loads, because the new code is in a block of its own."""
     wanted = start - index_func
     replay = struct.pack('<3H', 0xB570, 0x0005, 0x000C)               # push {r4,r5,r6,lr} / movs r5,r0 / movs r4,r1
-    pos = arm9.find(replay)
+    pos = code.find(replay)
     while pos >= 0:
-        if pos + 14 <= len(arm9):
-            hw = struct.unpack_from('<4H', arm9, pos + 6)
+        if pos + 14 <= len(code):
+            hw = struct.unpack_from('<4H', code, pos + 6)
             if hw[0] >> 8 == 0x4B and hw[1] == 0x4798 and hw[2] >> 8 == 0x4B and hw[3] == 0x4718:     # ldr r3 / blx r3 / ldr r3 / bx r3
-                first, second = _thumb_literal(arm9, pos, 3), _thumb_literal(arm9, pos, 5)
+                first, second = _thumb_literal(code, pos, 3), _thumb_literal(code, pos, 5)
                 if first & second & 1 and second - first == wanted:
                     return True
-        pos = arm9.find(replay, pos + 1)
+        pos = code.find(replay, pos + 1)
     return False
 
 
-def _find_extended_icon_base(arm9, index_func, first_ext):
+def _find_extended_icon_base(arm9, rom_image, index_func, first_ext):
     """Index (in the icon archive) of the first extended icon: the function that calls the index function adds it as a constant.
 
     The function is recognised by its tail (the lines after the call to the index function, which no version of the hack changes) and
@@ -593,9 +596,11 @@ def _find_extended_icon_base(arm9, index_func, first_ext):
             if compare == 0x2800 and branch >> 8 == 0xDB and load >> 8 == 0x4B and limit >> 8 == 0x4A:
                 head = struct.unpack_from('<5H', arm9, start - 10)
                 original = head[:3] == (0xB570, 0x0005, 0x000C) and _bl_target(arm9, start - 4) == index_func
-                # ldr r3,[pc] / bx r3 / the address of the new code (Thumb) / nop
-                jumped = head[:2] == (0x4B00, 0x4718) and (head[2] | head[3] << 16) & 1 and head[4] == 0x46C0 \
-                    and _icon_function_prologue_is_patched(arm9, start, index_func)
+                # ldr r3,[pc] / bx r3 / the address of the new code (Thumb) / a filler halfword that never runs
+                jumped = head[:2] == (0x4B00, 0x4718) and (head[2] | head[3] << 16) & 1 \
+                    and (_icon_function_prologue_is_patched(arm9, start, index_func)
+                         # newer builds keep the new code in a block outside the ARM9 binary, so look through the whole ROM
+                         or _icon_function_prologue_is_patched(rom_image, start, index_func))
                 if (original or jumped) and _thumb_literal(arm9, start, 7) == first_ext - 1:
                     return _thumb_literal(arm9, start, 2)
         pos = arm9.find(tail, pos + 1)
@@ -666,11 +671,12 @@ def build_item_icon_map(rom, names):
     # 3) the IDs the extended lookup leaves out are the unused slots (a sorted u16 table in the code). It has to be the items named ???
     # plus the ones with an icon of their own, or the numbering of the icons that follow would be off
     unused = sorted({i for i in range(first_ext, item_count) if names[i] in ('???', '')} | set(explicit))
-    if arm9.find(struct.pack('<%dH' % len(unused), *unused)) < 0:
+    packed = struct.pack('<%dH' % len(unused), *unused)              # newer builds keep it outside the ARM9 binary
+    if arm9.find(packed) < 0 and rom.mm.find(packed) < 0:
         raise SystemExit('the code\'s table of unused item IDs is not the list of the items named ??? (%d)' % len(unused))
 
     # 4) the extended icons are consecutive (tiles, palette) pairs from `base`
-    base = _find_extended_icon_base(arm9, index_func, first_ext)
+    base = _find_extended_icon_base(arm9, rom.mm, index_func, first_ext)
     if base is None:
         raise SystemExit('the extended item icon offset was not found in the ARM9 code')
 
